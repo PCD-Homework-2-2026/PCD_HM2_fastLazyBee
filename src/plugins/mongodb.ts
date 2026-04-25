@@ -5,9 +5,10 @@ import setupMongoTestcontainers from '../utils/testing/setup-mongo-testcontainer
 
 const getMongoOptions = async (fastify: FastifyInstance): Promise<FastifyMongodbOptions> => {
   const commonOptions: FastifyMongodbOptions = {
-    forceClose: true
+    forceClose: true,
   };
 
+  // For test environment
   if (fastify.config.NODE_ENV === 'test') {
     const mongoTestcontainersOptions = await setupMongoTestcontainers();
     return {
@@ -16,9 +17,20 @@ const getMongoOptions = async (fastify: FastifyInstance): Promise<FastifyMongodb
     };
   }
 
+  // For production / development (Cloud Run)
+  const mongoUrl = process.env.MONGO_URL || fastify.config.MONGO_URL;
+
+  if (!mongoUrl) {
+    console.warn('⚠️ MONGO_URL is not set. Running without MongoDB connection.');
+    // Return empty options so the plugin doesn't crash the app
+    return commonOptions;
+  }
+
   return {
     ...commonOptions,
-    url: fastify.config.MONGO_URL
+    url: mongoUrl,
+    // Optional: better error handling
+    retryWrites: true,
   };
 };
 

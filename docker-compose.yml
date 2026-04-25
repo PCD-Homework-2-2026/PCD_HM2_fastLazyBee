@@ -16,10 +16,14 @@ services:
       - ${APP_HOST_PORT}:${APP_CONTAINER_PORT}
     volumes:
       - data:/data/app
+      - ./pcdhomework2-494020-2ca6f48aa761.json:/app/config/pcdhomework2-494020-2ca6f48aa761.json
     environment:
-      NODE_ENV: ${NODE_ENV}
-      APP_PORT: ${APP_CONTAINER_PORT}
-      MONGO_URL: mongodb://mongo:${MONGO_CONTAINER_PORT}/${MONGO_DB_NAME}
+      - NODE_ENV=${NODE_ENV}
+      - APP_PORT=${APP_CONTAINER_PORT}
+      - MONGO_URL=mongodb://mongo:${MONGO_CONTAINER_PORT}/${MONGO_DB_NAME}
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/config/pcdhomework2-494020-2ca6f48aa761.json
+      - GCP_PROJECT_ID=pcdhomework2-494020
+      - PUBSUB_TOPIC=movie-access-events
     depends_on:
       - mongo
 
