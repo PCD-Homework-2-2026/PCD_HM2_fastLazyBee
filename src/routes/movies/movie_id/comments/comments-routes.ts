@@ -34,44 +34,73 @@ const routes: RouteOptions[] = [
     url: endpoint,
     schema: { ...FetchMovieCommentsSchema, tags: [...tags, RouteTags.CACHE] },
     handler: async function fetchMovieComments(request, reply) {
-      const params = request.params as MovieIdObjectSchemaType;
-      const movieId = params.movie_id;
-      const filter = request.query as PaginatedSearchSchemaType;
+      try {
+        const params = request.params as MovieIdObjectSchemaType;
+        const movieId = params.movie_id;
+        const filter = request.query as PaginatedSearchSchemaType;
 
-      const comments = await this.dataStore.fetchMovieComments(movieId, filter);
-      const totalCount: number = await this.dataStore.countMovieComments(movieId, filter);
+        const comments = await this.dataStore.fetchMovieComments(movieId, filter);
+        const totalCount: number = await this.dataStore.countMovieComments(movieId, filter);
 
-      const body = {
-        data: comments,
-        page: filter.page,
-        pageSize: Math.min(comments.length, totalCount),
-        totalCount
-      };
+        const body = {
+          data: comments,
+          page: filter.page,
+          pageSize: Math.min(comments.length, totalCount),
+          totalCount
+        };
 
-      await publishMovieEvent({
-        eventType: "movie.comment.viewed",
-        resourceType: "movie_comment",
-        resourceId: movieId,
-        actor: request.user
-          ? {
-            email: (request.user as UserSchemaType).email,
-            isAuthenticated: true
+        await publishMovieEvent({
+          eventType: "movie.comment.viewed",
+          resourceType: "movie_comment",
+          resourceId: movieId,
+          actor: request.user
+            ? {
+              email: (request.user as UserSchemaType).email,
+              isAuthenticated: true
+            }
+            : { isAuthenticated: false },
+          request: {
+            method: request.method,
+            path: request.url
           }
-          : { isAuthenticated: false },
-        request: {
-          method: request.method,
-          path: request.url
-        }
-      }).catch(err => console.error("Failed to publish movie.comment.viewed event:", err));
+        });
 
-      if (acceptsHal(request)) {
-        const halBody = addLinksToCollection<typeof MovieCommentSchema>(request, body);
-        reply
-          .code(HttpStatusCodes.OK)
-          .header('Content-Type', HttpMediaTypes.HAL_JSON)
-          .send(halBody);
-      } else {
-        reply.code(HttpStatusCodes.OK).send(body);
+        if (acceptsHal(request)) {
+          const halBody = addLinksToCollection<typeof MovieCommentSchema>(request, body);
+          reply
+            .code(HttpStatusCodes.OK)
+            .header('Content-Type', HttpMediaTypes.HAL_JSON)
+            .send(halBody);
+        } else {
+          reply.code(HttpStatusCodes.OK).send(body);
+        }
+
+      } catch (error: any) {
+        await publishMovieEvent({
+          eventType: "error.occurred",
+          resourceType: "movie_comment",
+          resourceId: (request.params as any)?.movie_id || "unknown",
+
+          actor: request.user
+            ? { email: (request.user as UserSchemaType).email, isAuthenticated: true }
+            : { isAuthenticated: false },
+
+          request: {
+            method: request.method,
+            path: request.url
+          },
+
+          error: {
+            message: "An error occurred"
+          },
+
+          metadata: {
+            source: "fast-lazy-bee-api"
+          }
+        }).catch(console.error);
+
+        console.error("Error fetching movie comments:", error.message);
+        throw error;
       }
     }
   } as const,
@@ -81,44 +110,73 @@ const routes: RouteOptions[] = [
     url: endpoint,
     schema: { ...CreateMovieCommentSchema, tags },
     handler: async function createMovieComment(request, reply) {
-      const token = request.headers.authorization?.split('Bearer ')[1];
+      try {
+        const token = request.headers.authorization?.split('Bearer ')[1];
 
-      if (token === undefined) {
-        throw genUnauthorizedError();
-      }
-
-      const decodedToken = this.jwt.decode(token) as unknown as UserSchemaType;
-      const { name, email } = decodedToken;
-      const movieCommentInput = request.body as MovieCommentInputSchemaType;
-      const params = request.params as MovieIdObjectSchemaType;
-      const movieId = params.movie_id;
-
-      const movieComment = {
-        ...movieCommentInput,
-        name,
-        email,
-        movie_id: movieId,
-        date: new Date().toISOString()
-      };
-
-      await this.dataStore.createMovieComment(movieComment);
-
-      await publishMovieEvent({
-        eventType: "movie.comment.created",
-        resourceType: "movie_comment",
-        resourceId: movieId,
-        actor: {
-          email: email,
-          name: name,
-          isAuthenticated: true
-        },
-        request: {
-          method: request.method,
-          path: request.url
+        if (token === undefined) {
+          throw genUnauthorizedError();
         }
-      }).catch(err => console.error("Failed to publish movie.comment.created event:", err));
 
-      reply.code(HttpStatusCodes.CREATED);
+        const decodedToken = this.jwt.decode(token) as unknown as UserSchemaType;
+        const { name, email } = decodedToken;
+        const movieCommentInput = request.body as MovieCommentInputSchemaType;
+        const params = request.params as MovieIdObjectSchemaType;
+        const movieId = params.movie_id;
+
+        const movieComment = {
+          ...movieCommentInput,
+          name,
+          email,
+          movie_id: movieId,
+          date: new Date().toISOString()
+        };
+
+        await this.dataStore.createMovieComment(movieComment);
+
+        await publishMovieEvent({
+          eventType: "movie.comment.created",
+          resourceType: "movie_comment",
+          resourceId: movieId,
+          actor: {
+            email: email,
+            name: name,
+            isAuthenticated: true
+          },
+          request: {
+            method: request.method,
+            path: request.url
+          }
+        });
+
+        reply.code(HttpStatusCodes.CREATED);
+
+      } catch (error: any) {
+        await publishMovieEvent({
+          eventType: "error.occurred",
+          resourceType: "movie_comment",
+          resourceId: (request.params as any)?.movie_id || "unknown",
+
+          actor: request.user
+            ? { email: (request.user as UserSchemaType).email, isAuthenticated: true }
+            : { isAuthenticated: false },
+
+          request: {
+            method: request.method,
+            path: request.url
+          },
+
+          error: {
+            message: "An error occurred"
+          },
+
+          metadata: {
+            source: "fast-lazy-bee-api"
+          }
+        }).catch(console.error);
+
+        console.error("Error creating movie comment:", error.message);
+        throw error;
+      }
     }
   } as const
 ];

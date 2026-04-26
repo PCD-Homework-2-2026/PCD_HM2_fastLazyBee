@@ -16,7 +16,7 @@ import {
 import { addLinksToCollection } from '../../utils/hal-utils';
 import { acceptsHal, registerEndpointRoutes } from '../../utils/routing-utils';
 import { UserSchemaType } from '../../schemas/users/data';
-import { publishMovieEvent } from '../../utils/pubsub';   // ← Updated import
+import { publishMovieEvent } from '../../utils/pubsub';
 
 const endpoint = API_ENDPOINTS.MOVIES;
 const tags: RouteTags[] = [RouteTags.MOVIES] as const;
@@ -27,61 +27,88 @@ const routes: RouteOptions[] = [
     url: endpoint,
     schema: { ...FetchMoviesSchema, tags: [...tags, RouteTags.CACHE] },
     handler: async function fetchMovies(request, reply) {
-      const filter = request.query as PaginatedSearchSchemaType;
+      try {
+        const filter = request.query as PaginatedSearchSchemaType;
 
-      const movies = await this.dataStore.fetchMovies(filter);
-      const totalCount: number = await this.dataStore.countMovies(filter);
+        const movies = await this.dataStore.fetchMovies(filter);
+        const totalCount: number = await this.dataStore.countMovies(filter);
 
-      const page = filter.page ?? 1;
-      const pageSize = Math.min(movies.length, totalCount || 0);
+        const page = filter.page ?? 1;
+        const pageSize = Math.min(movies.length, totalCount || 0);
 
-      const body = {
-        data: movies,
-        page,
-        pageSize,
-        totalCount
-      };
-
-      await publishMovieEvent({
-        eventType: "movie.list_viewed",
-        resourceType: "movie",
-        resourceId: "list",
-
-        actor: request.user
-          ? {
-            email: (request.user as UserSchemaType).email,
-            isAuthenticated: true,
-            userId: (request.user as any).id || undefined
-          }
-          : { isAuthenticated: false },
-
-        request: {
-          method: request.method,
-          path: request.url
-        },
-
-        metadata: {
-          source: "fast-lazy-bee-api"
-        }
-      }).catch(err => {
-        console.error("Failed to publish movie.list_viewed event:", err);
-      });
-
-      if (acceptsHal(request)) {
-        const resourceLinks = {
-          comments: { href: '{collection}/{resource}/comments' }
+        const body = {
+          data: movies,
+          page,
+          pageSize,
+          totalCount
         };
-        const halBody = addLinksToCollection<typeof MovieSchema>(request, body, {}, resourceLinks);
 
-        reply
-          .code(HttpStatusCodes.OK)
-          .header('Content-Type', HttpMediaTypes.HAL_JSON)
-          .send(halBody);
-      } else {
-        reply
-          .code(HttpStatusCodes.OK)
-          .expires(getExpirationDate())
-          .send(body);
+        await publishMovieEvent({
+          eventType: "movie.list_viewed",
+          resourceType: "movie",
+          resourceId: "list",
+
+          actor: request.user
+            ? {
+              email: (request.user as UserSchemaType).email,
+              isAuthenticated: true,
+              userId: (request.user as any).id || undefined
+            }
+            : { isAuthenticated: false },
+
+          request: {
+            method: request.method,
+            path: request.url
+          },
+
+          metadata: {
+            source: "fast-lazy-bee-api"
+          }
+        });
+
+        if (acceptsHal(request)) {
+          const resourceLinks = {
+            comments: { href: '{collection}/{resource}/comments' }
+          };
+          const halBody = addLinksToCollection<typeof MovieSchema>(request, body, {}, resourceLinks);
+
+          reply
+            .code(HttpStatusCodes.OK)
+            .header('Content-Type', HttpMediaTypes.HAL_JSON)
+            .send(halBody);
+        } else {
+          reply
+            .code(HttpStatusCodes.OK)
+            .expires(getExpirationDate())
+            .send(body);
+        }
+
+      } catch (error: any) {
+        await publishMovieEvent({
+          eventType: "error.occurred",
+          resourceType: "movie",
+          resourceId: "list",
+
+          actor: request.user
+            ? { email: (request.user as UserSchemaType).email, isAuthenticated: true }
+            : { isAuthenticated: false },
+
+          request: {
+            method: request.method,
+            path: request.url
+          },
+
+          error: {
+            message: "An error occurred"
+          },
+
+          metadata: {
+            source: "fast-lazy-bee-api"
+          }
+        }).catch(console.error);
+
+        console.error("Error fetching movies:", error.message);
+        throw error;
       }
     }
   } as const,
@@ -91,34 +118,63 @@ const routes: RouteOptions[] = [
     url: endpoint,
     schema: { ...CreateMovieSchema, tags },
     handler: async function createMovie(request, reply) {
-      const body = request.body as MovieSchemaType;
-      const insertedId = await this.dataStore.createMovie(body);
+      try {
+        const body = request.body as MovieSchemaType;
+        const insertedId = await this.dataStore.createMovie(body);
 
-      await publishMovieEvent({
-        eventType: "movie.created",
-        resourceType: "movie",
-        resourceId: insertedId,
-        movie: {
-          title: body.title,
-          year: body.year,
-          type: body.type
-        },
-        actor: request.user
-          ? {
-            email: (request.user as UserSchemaType).email,
-            isAuthenticated: true
+        await publishMovieEvent({
+          eventType: "movie.created",
+          resourceType: "movie",
+          resourceId: insertedId,
+          movie: {
+            title: body.title,
+            year: body.year,
+            type: body.type
+          },
+          actor: request.user
+            ? {
+              email: (request.user as UserSchemaType).email,
+              isAuthenticated: true
+            }
+            : { isAuthenticated: false },
+          request: {
+            method: request.method,
+            path: request.url
           }
-          : { isAuthenticated: false },
-        request: {
-          method: request.method,
-          path: request.url
-        }
-      }).catch(err => console.error("Failed to publish movie.created event:", err));
+        });
 
-      reply
-        .headers({ location: insertedId })
-        .code(HttpStatusCodes.CREATED)
-        .send({ _id: insertedId });
+        reply
+          .headers({ location: insertedId })
+          .code(HttpStatusCodes.CREATED)
+          .send({ _id: insertedId });
+
+      } catch (error: any) {
+        await publishMovieEvent({
+          eventType: "error.occurred",
+          resourceType: "movie",
+          resourceId: "unknown",
+
+          actor: request.user
+            ? { email: (request.user as UserSchemaType).email, isAuthenticated: true }
+            : { isAuthenticated: false },
+
+          request: {
+            method: request.method,
+            path: request.url
+          },
+
+          error: {
+            message: "An error occurred"
+          },
+
+          metadata: {
+            source: "fast-lazy-bee-api"
+          }
+        }).catch(console.error);
+
+        console.error("Error creating movie:", error.message);
+        throw error;
+      }
     }
   } as const
 ];

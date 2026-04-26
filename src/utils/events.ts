@@ -10,11 +10,12 @@ export type MovieEvent = {
     | "movie.comment.created"
     | "movie.comment.viewed"
     | "user.registered"
-    | "user.logged_in";
+    | "user.logged_in"
+    | "error.occurred";
 
     occurredAt: string;
 
-    resourceType: "movie" | "movie_comment" | "user";
+    resourceType: "movie" | "movie_comment" | "user" | "system";
     resourceId: string;
 
     movie?: {
@@ -33,6 +34,10 @@ export type MovieEvent = {
     request?: {
         method: string;
         path: string;
+    };
+
+    error?: {
+        message: string;
     };
 
     metadata?: {
